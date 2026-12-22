@@ -13,7 +13,8 @@ import (
 
 // ignoreDifferencesAnnotationValue holds list of paths which should be ignored during comparison with live state from argocd.argoproj.io/ignore-differences annotation value.
 type ignoreDifferencesAnnotationValue struct {
-	JSONPointers []string `json:"jsonPointers"`
+	JSONPointers      []string `json:"jsonPointers"`
+	JQPathExpressions []string `json:"jqPathExpressions"`
 }
 
 // IgnoreDiffConfig holds the ignore difference configurations defined in argo-cm
@@ -121,8 +122,9 @@ func resolvedIgnores(resources []*unstructured.Unstructured, diffConfigIgnores [
 }
 
 // ExtractIgnoreDifferencesFromAnnotations parses resource annotations to extract ignoreDifferences rules.
-// It looks for the argocd.argoproj.io/ignore-differences annotation whose value is a YAML list
-// with a jsonPointers key listing RFC6901 JSON Pointer paths
+// It looks for the argocd.argoproj.io/ignore-differences annotation whose value is a YAML map
+// with a jsonPointers key listing RFC6901 JSON Pointer paths and/or a jqPathExpressions key
+// listing JQ path expressions
 func ExtractIgnoreDifferencesFromAnnotations(resources []*unstructured.Unstructured) []v1alpha1.ResourceIgnoreDifferences {
 	var result []v1alpha1.ResourceIgnoreDifferences
 
@@ -131,16 +133,17 @@ func ExtractIgnoreDifferencesFromAnnotations(resources []*unstructured.Unstructu
 			annotationValue, ok := resource.GetAnnotations()[common.AnnotationKeyIgnoreDifferences]
 			if ok && annotationValue != "" {
 				var parsed ignoreDifferencesAnnotationValue
-				if err := yaml.Unmarshal([]byte(annotationValue), &parsed); err != nil || len(parsed.JSONPointers) == 0 {
+				if err := yaml.Unmarshal([]byte(annotationValue), &parsed); err != nil || (len(parsed.JSONPointers) == 0 && len(parsed.JQPathExpressions) == 0) {
 					continue
 				}
 				gvk := resource.GroupVersionKind()
 				result = append(result, v1alpha1.ResourceIgnoreDifferences{
-					Group:        gvk.Group,
-					Kind:         gvk.Kind,
-					Name:         resource.GetName(),
-					Namespace:    resource.GetNamespace(),
-					JSONPointers: parsed.JSONPointers,
+					Group:             gvk.Group,
+					Kind:              gvk.Kind,
+					Name:              resource.GetName(),
+					Namespace:         resource.GetNamespace(),
+					JSONPointers:      parsed.JSONPointers,
+					JQPathExpressions: parsed.JQPathExpressions,
 				})
 			}
 		}

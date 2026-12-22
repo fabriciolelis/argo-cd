@@ -313,6 +313,59 @@ func TestExtractIgnoreDifferencesFromAnnotations(t *testing.T) {
 		assert.ElementsMatch(t, []string{"/spec/replicas", "/metadata/labels", "/status"}, result[0].JSONPointers)
 	})
 
+	t.Run("extracts jq path expressions from annotation", func(t *testing.T) {
+		// given
+		t.Parallel()
+		resource := newDeployment()
+		resource.SetAnnotations(map[string]string{
+			"argocd.argoproj.io/ignore-differences": "jqPathExpressions:\n- .spec.template.spec.containers[].image",
+		})
+		resources := []*unstructured.Unstructured{resource}
+
+		// when
+		result := diff.ExtractIgnoreDifferencesFromAnnotations(resources)
+
+		// then
+		require.Len(t, result, 1)
+		assert.Equal(t, "Deployment", result[0].Kind)
+		assert.Empty(t, result[0].JSONPointers)
+		assert.Equal(t, []string{".spec.template.spec.containers[].image"}, result[0].JQPathExpressions)
+	})
+
+	t.Run("extracts JSON pointers and jq path expressions from the same annotation", func(t *testing.T) {
+		// given
+		t.Parallel()
+		resource := newDeployment()
+		resource.SetAnnotations(map[string]string{
+			"argocd.argoproj.io/ignore-differences": "jsonPointers:\n- /spec/replicas\njqPathExpressions:\n- .spec.template.spec.containers[].image",
+		})
+		resources := []*unstructured.Unstructured{resource}
+
+		// when
+		result := diff.ExtractIgnoreDifferencesFromAnnotations(resources)
+
+		// then
+		require.Len(t, result, 1)
+		assert.Equal(t, []string{"/spec/replicas"}, result[0].JSONPointers)
+		assert.Equal(t, []string{".spec.template.spec.containers[].image"}, result[0].JQPathExpressions)
+	})
+
+	t.Run("returns empty list when annotation has neither JSON pointers nor jq path expressions", func(t *testing.T) {
+		// given
+		t.Parallel()
+		resource := newDeployment()
+		resource.SetAnnotations(map[string]string{
+			"argocd.argoproj.io/ignore-differences": "jsonPointers: []\njqPathExpressions: []",
+		})
+		resources := []*unstructured.Unstructured{resource}
+
+		// when
+		result := diff.ExtractIgnoreDifferencesFromAnnotations(resources)
+
+		// then
+		assert.Empty(t, result)
+	})
+
 	t.Run("returns empty list when no annotation present", func(t *testing.T) {
 		// given
 		t.Parallel()

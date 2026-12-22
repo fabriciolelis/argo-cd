@@ -594,4 +594,65 @@ func TestStateDiffWithAnnotationBasedIgnoreDifferences(t *testing.T) {
 		assert.True(t, found)
 		assert.InEpsilon(t, float64(5), replicas, 0.0001)
 	})
+
+	t.Run("ignores differences based on jq path expressions in resource annotation", func(t *testing.T) {
+		// given
+		t.Parallel()
+		desired := &unstructured.Unstructured{
+			Object: map[string]any{
+				"apiVersion": "apps/v1",
+				"kind":       "Deployment",
+				"metadata": map[string]any{
+					"name":      "test-deployment",
+					"namespace": "default",
+					"annotations": map[string]any{
+						common.AnnotationKeyIgnoreDifferences: "jqPathExpressions:\n- .spec.template.spec.containers[].image",
+					},
+				},
+				"spec": map[string]any{
+					"replicas": int64(3),
+					"selector": map[string]any{
+						"matchLabels": map[string]any{
+							"app": "test",
+						},
+					},
+					"template": map[string]any{
+						"metadata": map[string]any{
+							"labels": map[string]any{
+								"app": "test",
+							},
+						},
+						"spec": map[string]any{
+							"containers": []any{
+								map[string]any{
+									"name":  "nginx",
+									"image": "nginx:1.14.2",
+								},
+							},
+						},
+					},
+				},
+			},
+		}
+
+		live := desired.DeepCopy()
+		// Live state has a different image (should be ignored due to the jq path expression)
+		containers, _, _ := unstructured.NestedSlice(live.Object, "spec", "template", "spec", "containers")
+		containers[0].(map[string]any)["image"] = "nginx:1.27.0"
+		_ = unstructured.SetNestedSlice(live.Object, containers, "spec", "template", "spec", "containers")
+
+		diffConfig, err := argo.NewDiffConfigBuilder().
+			WithDiffSettings([]v1alpha1.ResourceIgnoreDifferences{}, map[string]v1alpha1.ResourceOverride{}, true, normalizers.IgnoreNormalizerOpts{}).
+			WithTracking("", "").
+			WithNoCache().
+			Build()
+		require.NoError(t, err)
+
+		// when
+		result, err := argo.StateDiff(context.Background(), live, desired, diffConfig)
+
+		// then
+		require.NoError(t, err)
+		assert.False(t, result.Modified, "Deployment should not be modified because the container image is ignored via annotation")
+	})
 }
